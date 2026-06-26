@@ -51,6 +51,33 @@ export async function createVariant(
 
   const slug = composeVariantSlug(input.targetLanguage, tone.name);
 
+  // A variant deleted earlier is only SOFT-deleted (is_active=false), so its row
+  // still holds the unique (story_id, target_language, tone_id) + (story_id, slug)
+  // keys — a fresh insert of the same (language × tone) would fail with
+  // "duplicate key value violates unique constraint". Resolve the leftover:
+  //   - an ACTIVE row is a genuine duplicate → friendly error
+  //   - an inactive row is delete leftover → hard-delete it (cascading its old
+  //     translations/versions) so the admin gets a clean, fresh variant
+  const { data: existing } = await admin
+    .from("story_variants")
+    .select("id, is_active")
+    .eq("story_id", input.storyId)
+    .eq("target_language", input.targetLanguage)
+    .eq("tone_id", input.toneId)
+    .maybeSingle();
+  if (existing) {
+    if (existing.is_active) {
+      throw new Error("A variant for this language and tone already exists.");
+    }
+    const { error: purgeErr } = await admin
+      .from("story_variants")
+      .delete()
+      .eq("id", existing.id);
+    if (purgeErr) {
+      throw new Error(`Could not replace the previously deleted variant: ${purgeErr.message}`);
+    }
+  }
+
   if (input.makePrimary) {
     // Clear existing primary on this story first; the partial unique index on
     // (story_id) WHERE is_primary will otherwise reject the insert.

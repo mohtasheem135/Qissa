@@ -24,6 +24,11 @@ export default async function StoriesPage() {
          )`,
       )
       .eq("is_active", true)
+      // Filter the EMBEDDED variants too — the .eq above only scopes `stories`,
+      // so without this, soft-deleted (is_active=false) variants still inflate
+      // the per-story "N variants" count. Non-inner embed → stories with zero
+      // active variants still appear (just with an empty list).
+      .eq("variants.is_active", true)
       .order("updated_at", { ascending: false })
       .limit(200),
     admin
