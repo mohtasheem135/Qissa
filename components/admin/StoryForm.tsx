@@ -335,11 +335,14 @@ export function StoryForm({
           <div>
             <CardTitle>Parts</CardTitle>
             <CardDescription>
-              Enter each part in its own field, or paste a separated dump. Total: {totalWords}{" "}
-              word{totalWords === 1 ? "" : "s"}.
+              Enter each part in its own field, paste a separated dump, or import a PDF. Total:{" "}
+              {totalWords} word{totalWords === 1 ? "" : "s"}.
             </CardDescription>
           </div>
-          <BulkImportDialog onImport={handleBulkImport} />
+          <div className="flex flex-wrap gap-2">
+            <BulkImportDialog defaultSource="pdf" triggerLabel="Import from PDF" onImport={handleBulkImport} />
+            <BulkImportDialog onImport={handleBulkImport} />
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {parts.map((part, idx) => (
