@@ -1,6 +1,6 @@
 # API Overview
 
-> Ten HTTP endpoints. Everything else uses Server Actions or anon Supabase reads from server components.
+> Eleven HTTP endpoints. Everything else uses Server Actions or anon Supabase reads from server components.
 
 All routes live under [app/api/](../../app/api/). The translate + tts + upload + ai/test routes require `requireAdmin()` (see [UI/auth.md](../UI/auth.md)); the requests routes are **anonymous** (honeypot + IP rate-limit applied inside the handler).
 
@@ -16,6 +16,7 @@ All routes live under [app/api/](../../app/api/). The translate + tts + upload +
 | `/api/requests` | POST | **anon** | Submit a story / variant request (honeypot + rate-limited + dedupe→upvote) | [requests.md](./requests.md) |
 | `/api/requests/[id]/vote` | POST | **anon** | Upvote an existing request (per-IP dedupe) | [requests.md](./requests.md) |
 | `/api/dictionary` | GET | **anon** | Tap-to-define proxy to English Wiktionary REST API | [dictionary.md](./dictionary.md) |
+| `/api/views` | POST | **anon** | Record a reader "story opened" event into `story_views` (service-role insert, IP-rate-limited) → `/admin/analytics` Readership tab | — |
 
 ---
 

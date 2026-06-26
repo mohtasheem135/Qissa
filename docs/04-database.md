@@ -107,6 +107,7 @@ Then run `npm run typecheck` to catch any references to renamed/dropped columns.
 | [`20260530130000_emotion_narration.sql`](../supabase/migrations/20260530130000_emotion_narration.sql) | **Expressive TTS narration script.** Adds nullable `emotion_text` + `emotion_status` to `story_part_translations` — the lazily-generated script the audio pipeline narrates instead of the clean reading `text`. See §4.11 + [tts-provider-adapter.md](./INTERNALS/tts-provider-adapter.md). |
 | [`20260530140000_tts_bulbul_v3.sql`](../supabase/migrations/20260530140000_tts_bulbul_v3.sql) | **Sarvam → bulbul:v3 (audiobook voices).** Data-only hygiene: resets stored `bulbul:v2` speaker ids (in `tts_config.default_voice_id` + `story_variants.tts_voice_id`) to the new v3 default after the provider moved to the 36-voice audiobook model. No schema change. |
 | [`20260530150000_tts_model_selection.sql`](../supabase/migrations/20260530150000_tts_model_selection.sql) | **Selectable TTS model (engine) per provider.** Adds `tts_config.default_tts_model` (`not null default 'bulbul:v3'`) and nullable `tts_model` to `story_variants`, `story_part_audio`, and `tts_jobs` — the admin picks a default engine and can override per variant; voices are model-scoped (Sarvam v2/v3 have different speaker sets). Feeds the audio analytics by-model breakdown. See §4.14–§4.17 + [tts-provider-adapter.md](./INTERNALS/tts-provider-adapter.md). |
+| [`20260627120000_story_views.sql`](../supabase/migrations/20260627120000_story_views.sql) | **Reader usage tracking (`story_views`).** Anonymous story-open events written by the public reader via [`POST /api/views`](./API/OVERVIEW.md) and read by the `/admin/analytics` **Readership** tab. Event log with no anon policy (service-role only), like `translation_jobs`/`tts_jobs`. See §4.18. |
 
 ---
 
@@ -359,6 +360,8 @@ One row per `(story, target_language, tone)` combination. Each variant is indepe
 
 **Unique:** `(story_id, target_language, tone_id)` and `(story_id, slug)`.
 
+> **Soft delete ↔ re-create.** [`deleteVariant`](../lib/actions/story-variants.ts) only sets `is_active=false` (it keeps the variant's translation history). Both unique constraints above are **full, not partial**, so a soft-deleted row still occupies the `(target_language, tone)` + `slug` identity. So [`createVariant`](../lib/actions/story-variants.ts) **hard-deletes a soft-deleted leftover** for the same `(story_id, target_language, tone_id)` before inserting (cascading its old translations/versions) — re-adding a previously deleted variant works and yields a fresh one; an *active* duplicate is rejected with a friendly message. The admin stories list counts **active** variants only (it filters the embedded `variants.is_active`).
+
 **Indexes:** `story_variants_story_active_idx`, `story_variants_published_idx`, `story_variants_target_language_idx`, `story_variants_tone_idx`, `story_variants_title_translated_trgm` (pg_trgm GIN, migration 0004 — used by the `search_stories` RPC).
 
 **RLS:** Anon can SELECT rows where `status='published' AND is_active=true AND` the parent story is published+active.
@@ -495,6 +498,27 @@ audio breakdown):
 
 ---
 
+### 4.18 `story_views`
+
+Anonymous reader-engagement events powering the
+[`/admin/analytics`](./UI/admin.md#adminanalytics--translation--audio-analytics)
+**Readership** tab. One row per story open, written by the public reader
+([`components/reader/ReadTracker.tsx`](../components/reader/ReadTracker.tsx)) via
+[`POST /api/views`](./API/OVERVIEW.md), deduped client-side per (story, variant)
+per day so a re-open doesn't inflate counts.
+
+Columns: `id`, `story_id` (FK → `stories`, `on delete cascade`), `variant_slug`
+(denormalized; `"source"` for the original reader), `target_language`
+(denormalized for the by-language rollup; null for source), `part_number`,
+`session_id` (anonymous `localStorage` id — counts distinct "readers" with no
+login/PII), `created_at`. Indexes: `story_views_created_idx (created_at desc)`,
+`story_views_story_idx (story_id)`.
+
+**RLS:** enabled, no anon policy (service-role only) — the beacon writes through
+the service-role route handler; analytics reads via the service role too.
+
+---
+
 ## 5. Row Level Security (RLS)
 
 RLS is **enabled on every table**. The service-role key bypasses RLS automatically, so all admin writes (Server Actions / Route Handlers using `lib/supabase/admin.ts`) ignore these policies. The anon role hits them.
@@ -517,6 +541,7 @@ RLS is **enabled on every table**. The service-role key bypasses RLS automatical
 | `story_part_versions` | History should not leak earlier wording or failed drafts |
 | `ai_config` | Admin-only settings |
 | `translation_jobs` | Internal logs |
+| `story_views` | Internal usage events (written via service-role beacon, read by admin analytics) |
 
 These tables have RLS enabled but **no policies** — the default-deny means the anon role gets `0 rows` from any SELECT.
 

@@ -35,12 +35,13 @@ Source of truth for **what** features should exist: [01-requirements.md](./01-re
 - **Wildcard safety:** `%`, `_`, and `\` in user input are escaped client-side before being concatenated into the RPC's ILIKE patterns
 - **Doc:** [UI/public.md](./UI/public.md)
 
-### Bookmarks
+### Bookmarks (saved reading position)
+- **What:** ONE bookmark per story that remembers where you stopped (variant + part) and shows **% read** (part ÷ total parts). Re-bookmarking a story at a later part **replaces** the old one. Separate from the auto "Continue" Resume badge.
 - **URL:** `/bookmarks`
-- **Page:** [app/(public)/bookmarks/page.tsx](../app/(public)/bookmarks/page.tsx) (pure Client Component)
-- **Toggle:** [BookmarkButton](../components/shared/BookmarkButton.tsx) on story landing + reader top bar
-- **Storage:** [lib/reader/bookmarks.ts](../lib/reader/bookmarks.ts) — array of story IDs in localStorage, cached for `useSyncExternalStore`
-- **Cross-tab sync:** native `storage` event + same-tab `CustomEvent`
+- **Add/move/remove:** [BookmarkButton](../components/shared/BookmarkButton.tsx) in the reader top bar ([ReaderChrome](../components/reader/ReaderChrome.tsx)) — tap to save the current part, tap again on a later part to move it, tap while standing on it to remove (immediate). The story landing page shows a read-only [BookmarkStatusChip](../components/shared/BookmarkStatusChip.tsx) ("Bookmarked · N% read", links to the saved part).
+- **Bookmarks page:** [app/(public)/bookmarks/page.tsx](../app/(public)/bookmarks/page.tsx) (Client Component) → [BookmarkCard](../components/shared/BookmarkCard.tsx) rows (cover · Part N of T · % bar · Resume · Remove). **Remove opens a confirmation modal** ([RemoveBookmarkDialog](../components/shared/RemoveBookmarkDialog.tsx) on `AlertDialog`).
+- **Home page:** bookmarked stories get a small "N% read" badge on their card ([StoryBrowser](../components/shared/StoryBrowser.tsx)); the card resumes at the saved part (after Resume/last-read).
+- **Storage:** [lib/reader/bookmarks.ts](../lib/reader/bookmarks.ts) — `StoryBookmark[]` in `qissa:bookmarks`, cached for `useSyncExternalStore`, cross-tab synced; pure helpers in [bookmarks.helpers.ts](../lib/reader/bookmarks.helpers.ts). Legacy `string[]` data is silently dropped.
 - **Doc:** [INTERNALS/reader-state.md](./INTERNALS/reader-state.md)
 
 ### Story landing
@@ -153,6 +154,15 @@ Source of truth for **what** features should exist: [01-requirements.md](./01-re
 
 ## Admin-facing
 
+### Create story — PDF import + auto-split
+- **URL:** `/admin/stories/new`
+- **Form:** [StoryForm](../components/admin/StoryForm.tsx) — Metadata · Parts · Save cards
+- **Parts ingestion:** [BulkImportDialog](../components/admin/BulkImportDialog.tsx) — Paste text / **From PDF** source, By-separator / Auto-split mode
+- **PDF extraction:** [extractPdfText()](../lib/stories/pdf-extract.ts) — **browser-side** (pdfjs-dist, no upload), reconstructs `\n\n`-separated paragraphs so the original reads like the source; feeds [smartSplit()](../lib/stories/smart-split.ts). Scanned/image PDFs are rejected with a "no selectable text" notice (no OCR)
+- **Worker:** `public/pdf.worker.min.mjs` copied by [scripts/copy-pdf-worker.mjs](../scripts/copy-pdf-worker.mjs) (`postinstall`/`prebuild`)
+- **Persistence:** unchanged — extracted parts become `story_parts.text_original` via [createStory](../lib/actions/stories.ts); no schema/API changes
+- **Doc:** [UI/admin.md](./UI/admin.md#adminstoriesnew--create-story)
+
 ### Admin login
 - **URL:** `/admin/login`
 - **Page:** [app/admin/login/page.tsx](../app/admin/login/page.tsx)
@@ -176,6 +186,7 @@ Source of truth for **what** features should exist: [01-requirements.md](./01-re
 ### Admin analytics
 - **URL:** `/admin/analytics` (URL-driven range: `?range=7d|30d|90d|all`, default `30d`)
 - **Page:** [app/admin/(protected)/analytics/page.tsx](../app/admin/(protected)/analytics/page.tsx)
+- **Layout:** tabbed ([Tabs](../components/ui/tabs.tsx)) — **Translation** · **Audio narration** — with the range filter in the shared header (not one long scroll)
 - **Queries:** [lib/analytics/translation-stats.ts](../lib/analytics/translation-stats.ts) + [lib/analytics/audio-stats.ts](../lib/analytics/audio-stats.ts) (server-only) + [lib/analytics/translation-stats.types.ts](../lib/analytics/translation-stats.types.ts) (client-safe types, shared `RangeKey`)
 - **Pricing:** [lib/analytics/pricing.ts](../lib/analytics/pricing.ts) — editable per-1M-token table (`<provider>:<model>`) + per-1M-char TTS table `TTS_PRICES_PER_MILLION_CHARS`
 - **Sections:** KPIs (attempts · success rate · avg latency · est. cost) · daily activity sparkline · cost trend sparkline · provider/model breakdown (desktop table + mobile cards) · admin override rate per model (quality signal) · top errors with last-seen
@@ -184,11 +195,19 @@ Source of truth for **what** features should exist: [01-requirements.md](./01-re
 - **Doc:** [UI/admin.md](./UI/admin.md)
 
 ### Audio-model usage analytics (cost + characters per model/voice)
-- **Where:** the **Audio narration** section of `/admin/analytics`, below the translation one (same range filter)
+- **Where:** the **Audio narration** tab of `/admin/analytics` (same range filter as the Translation tab)
 - **Query:** [lib/analytics/audio-stats.ts](../lib/analytics/audio-stats.ts) `fetchAudioAnalytics(range)` — reads `tts_jobs` (provider, `tts_model`, voice, status, characters, latency, error), capped at 10k rows
 - **Sections:** KPIs (runs · success rate · characters · avg latency · est. cost) · provider/model usage table · voice usage list · top audio errors
 - **Pricing:** char-based (TTS bills by characters, not tokens) — [pricing.ts](../lib/analytics/pricing.ts) `estimateTtsCost(provider, model, characters)` vs `TTS_PRICES_PER_MILLION_CHARS` (key `"<provider>:<model>"`, e.g. `"sarvam:bulbul:v3"`) — rough placeholder rates the admin should edit
 - **Doc:** [UI/admin.md](./UI/admin.md)
+
+### Reader usage analytics (Readership tab)
+- **Where:** the **Readership** tab of `/admin/analytics` (same range filter) — the only analytics backed by reader-generated data, not admin jobs
+- **Data:** `story_views` — anonymous "story opened" events written by [ReadTracker](../components/reader/ReadTracker.tsx) (mounted in [ReaderShell](../components/reader/ReaderShell.tsx)) via [`POST /api/views`](../app/api/views/route.ts), deduped client-side per (story, variant) per day; "readers" = anonymous `localStorage` session id ([lib/reader/session.ts](../lib/reader/session.ts)) — no login, no PII
+- **Query:** [usage-stats.ts](../lib/analytics/usage-stats.ts) `fetchUsageAnalytics(range)` (Supabase I/O + title resolution) over pure [usage-aggregate.ts](../lib/analytics/usage-aggregate.ts)
+- **Shows:** total reads · unique readers · stories read · reads/day · reads-over-time sparkline · most-read stories (reads + distinct readers) · reads by language
+- **Caveats:** offline reads aren't counted (network-first SW); counts are approximate (browser-scoped sessions, cleared storage = new id)
+- **Doc:** [UI/admin.md](./UI/admin.md) · [04-database.md §4.18](./04-database.md#418-story_views)
 
 ### Categories CRUD
 - **URLs:** `/admin/categories` · `/admin/categories/[id]`

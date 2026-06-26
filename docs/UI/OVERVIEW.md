@@ -90,10 +90,12 @@ Reader-agnostic shared components under [components/shared/](../../components/sh
 
 | Component | Used in | What it does |
 |---|---|---|
-| [StoryCard](../../components/shared/StoryCard.tsx) | home, browse, search, bookmarks | cover thumb + title in target language's reading font + tone/parts/time meta |
+| [StoryCard](../../components/shared/StoryCard.tsx) | home, browse, search | cover thumb + title in target language's reading font + tone/parts/time meta |
 | [CategoryTile](../../components/shared/CategoryTile.tsx) | home, category landing | emoji + name + story count |
 | [SearchBar](../../components/shared/SearchBar.tsx) | home + search | client form posting `?q=` |
-| [BookmarkButton](../../components/shared/BookmarkButton.tsx) | story landing + reader top bar | heart toggle via `useSyncExternalStore` |
+| [BookmarkButton](../../components/shared/BookmarkButton.tsx) | reader top bar | position-aware bookmark: save / move / remove the current part (`useSyncExternalStore`) |
+| [BookmarkStatusChip](../../components/shared/BookmarkStatusChip.tsx) | story landing | read-only "Bookmarked · N% read" pill → saved part |
+| [BookmarkCard](../../components/shared/BookmarkCard.tsx) · [RemoveBookmarkDialog](../../components/shared/RemoveBookmarkDialog.tsx) | bookmarks page | bookmark row (cover · % bar · Resume) + confirm-modal remove |
 | [ShareButton](../../components/shared/ShareButton.tsx) | story landing + reader top bar | Web Share API + clipboard fallback |
 | [StoryBrowser](../../components/shared/StoryBrowser.tsx) | home | filter bar + grid/list infinite scroll; localStorage-driven Resume badge on the last-read card |
 | [PartReadIndicator](../../components/shared/PartReadIndicator.tsx) | story landing parts list | ✓ / ⏳ / ○ per part |

@@ -15,6 +15,7 @@
 | [ai-config.ts](../../lib/actions/ai-config.ts) + [.types.ts](../../lib/actions/ai-config.types.ts) | saveAiConfig |
 | [stories.ts](../../lib/actions/stories.ts) + [.types.ts](../../lib/actions/stories.types.ts) | createStory, updateStoryFromForm, updateStoryMetadata, setStoryPublished, deleteStory |
 | [story-parts.ts](../../lib/actions/story-parts.ts) | updatePartTexts, addStoryPart, deleteStoryPart, moveStoryPart, restorePartVersion |
+| [story-variants.ts](../../lib/actions/story-variants.ts) + [.types.ts](../../lib/actions/story-variants.types.ts) | createVariant (+ FromForm), updateVariant, setVariantPrimary, setVariantPublished, setVariantVoice, deleteVariant |
 
 ---
 
@@ -208,3 +209,14 @@ Done in three sequential UPDATEs — fine for the once-per-click cadence.
 ### `restorePartVersion` ([story-parts.ts](../../lib/actions/story-parts.ts))
 
 Forward-only: inserts a NEW `story_part_versions` row holding the old text, then updates `story_parts` to match. The original version remains in the history table — nothing is destroyed.
+
+### `createVariant` / `deleteVariant` ([story-variants.ts](../../lib/actions/story-variants.ts))
+
+`deleteVariant` is a **soft delete** (`is_active=false`, `status='draft'`, `is_primary=false`) — it keeps the variant's translation history rather than cascade-wiping it.
+
+But `story_variants` has two **full** unique constraints — `(story_id, target_language, tone_id)` and `(story_id, slug)` — so a soft-deleted row still occupies that identity. `createVariant` therefore looks up an existing row for the same `(story_id, target_language, tone_id)` **before inserting**:
+
+- an **active** match → throw a friendly `"A variant for this language and tone already exists."`
+- a **soft-deleted** match → hard-delete the leftover (FK `ON DELETE CASCADE` clears its old `story_part_translations` + `story_part_versions`), then insert fresh
+
+Without this, re-adding a previously deleted variant failed with `duplicate key value violates unique constraint "story_variants_story_id_target_language_tone_id_key"`. Separately, the admin stories list ([page.tsx](../../app/admin/(protected)/stories/page.tsx)) filters the embedded `variants.is_active` so soft-deleted variants don't inflate the "N variants" count.

@@ -96,14 +96,16 @@ Layout matches the variant reader: theme-aware top/bottom chrome, prev/next part
 
 **File:** [app/(public)/bookmarks/page.tsx](../../app/(public)/bookmarks/page.tsx) — **pure Client Component** (page-level `"use client"`).
 
+A bookmark is **one saved reading position per story** (`StoryBookmark`: variant + part + total parts), not a favorite toggle — created in the reader, shown here with **% read**.
+
 Flow:
 
-1. `useSyncExternalStore` reads bookmark IDs via [getBookmarks()](../../lib/reader/bookmarks.ts) (cached snapshot for stability)
-2. On change (also via [subscribeBookmarks](../../lib/reader/bookmarks.ts)), fetch stories via browser Supabase client using `.in("id", ids)`
-3. Sort preserving the order the user bookmarked them
-4. Render in the same grid as `/c/.../...`
+1. `useSyncExternalStore` reads `StoryBookmark[]` via [getBookmarks()](../../lib/reader/bookmarks.ts) (cached snapshot, newest-first)
+2. On change (also via [subscribeBookmarks](../../lib/reader/bookmarks.ts)), fetch the bookmarked stories via the browser Supabase client (`.in("id", ids)`, published+active only) into a `Map<id, StoryCardData>`
+3. Render one [BookmarkCard](../../components/shared/BookmarkCard.tsx) per bookmark (newest-first): cover · `Part N of T` · % progress bar · **Resume** (deep-links to the saved part) · **Remove**
+4. **Remove asks for confirmation** — [RemoveBookmarkDialog](../../components/shared/RemoveBookmarkDialog.tsx) (an `AlertDialog`); confirming calls `removeBookmark(storyId)` (permanent)
 
-State machine: while the fetch is in flight, `stories === null` → "Loading…"; afterwards, `[]` or the list.
+State machine: while the fetch is in flight, rows are `null` → "Loading…"; afterwards, an empty-state message (no bookmarks, or none currently available) or the list.
 
 The page header surfaces "Highlights (N)" and "My words (N)" links alongside each other so readers can find any of their saved-on-this-device collections from the same surface.
 

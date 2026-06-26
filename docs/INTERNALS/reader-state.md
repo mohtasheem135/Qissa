@@ -12,53 +12,44 @@
 | `qissa:fontSize` | integer (14–32) | [ReaderShell](../../components/reader/ReaderShell.tsx) (A−/A+ + pinch) | [ReaderShell](../../components/reader/ReaderShell.tsx) |
 | `qissa:progress:<storyId>:<partNumber>` | `{ scroll: 0..1, updatedAt: ISO }` | [ReaderShell](../../components/reader/ReaderShell.tsx) periodic save | [PartReadIndicator](../../components/shared/PartReadIndicator.tsx), [ReaderShell](../../components/reader/ReaderShell.tsx) restore |
 | `qissa:last-read` | `{ storyId, partNumber, updatedAt }` | `savePartProgress()` | [StoryBrowser](../../components/shared/StoryBrowser.tsx) (Resume badge), [InstallPrompt](../../components/shared/InstallPrompt.tsx) (gate) |
-| `qissa:bookmarks` | string[] of story IDs | [bookmarks.ts](../../lib/reader/bookmarks.ts) | [BookmarkButton](../../components/shared/BookmarkButton.tsx), [BookmarksPage](../../app/(public)/bookmarks/page.tsx) |
+| `qissa:bookmarks` | `StoryBookmark[]` (`{ storyId, variantSlug, partNumber, totalParts, savedAt }`, one per story, newest-first) | [bookmarks.ts](../../lib/reader/bookmarks.ts) — written by [BookmarkButton](../../components/shared/BookmarkButton.tsx) (reader) + [RemoveBookmarkDialog](../../components/shared/RemoveBookmarkDialog.tsx) | [BookmarksPage](../../app/(public)/bookmarks/page.tsx), [StoryBrowser](../../components/shared/StoryBrowser.tsx) (% badge), [BookmarkStatusChip](../../components/shared/BookmarkStatusChip.tsx) |
 | `qissa:vocab` | `VocabEntry[]` (`{ word, languageCode, savedAt, storyId?, variantSlug?, partNumber? }`) | [vocab.ts](../../lib/reader/vocab.ts) — written by the [DefinitionPopover](../../components/reader/DefinitionPopover.tsx) save toggle | [DefinitionPopover](../../components/reader/DefinitionPopover.tsx) header (saved-state badge), [MyWordsPage](../../app/(public)/my-words/page.tsx), bookmark page header counter |
 | `qissa:highlights` | `Highlight[]` (`{ id, storyId, variantSlug, partNumber, paragraphIndex, startOffset, endOffset, colour, snippet, note?, createdAt }`) | [highlights.ts](../../lib/reader/highlights.ts) — written by the selection toolbar ([HighlightToolbar](../../components/reader/HighlightToolbar.tsx)) | [ReaderBody](../../components/reader/ReaderBody.tsx) (renders each stored range as a `<mark class="reader-highlight">`), [HighlightsPage](../../app/(public)/highlights/page.tsx), bookmark page header counter |
 | `qissa:installPromptDismissedAt` | epoch ms | [InstallPrompt](../../components/shared/InstallPrompt.tsx) | itself |
+| `qissa:sid` | random opaque id | [session.ts](../../lib/reader/session.ts) `getSessionId()` | [ReadTracker](../../components/reader/ReadTracker.tsx) (anonymous "reader" id for the readership beacon) |
+| `qissa:viewed:<storyId>:<variantSlug>` | `YYYY-MM-DD` | [ReadTracker](../../components/reader/ReadTracker.tsx) | itself — dedupes the `POST /api/views` read beacon to once per story/variant per day |
 
 ---
 
 ## The two helpers
 
-### [lib/reader/bookmarks.ts](../../lib/reader/bookmarks.ts)
+### [lib/reader/bookmarks.ts](../../lib/reader/bookmarks.ts) + [bookmarks.helpers.ts](../../lib/reader/bookmarks.helpers.ts)
+
+**One bookmark per story** — a saved reading *position*, not a favorite toggle:
 
 ```ts
-function getBookmarks(): ReadonlyArray<string>   // cached snapshot
-function isBookmarked(id: string): boolean
-function addBookmark(id: string): void
-function removeBookmark(id: string): void
-function toggleBookmark(id: string): boolean
-function subscribeBookmarks(listener: () => void): () => void
+interface StoryBookmark { storyId; variantSlug; partNumber; totalParts; savedAt }
+
+// bookmarks.ts — stateful localStorage store
+function getBookmarks(): ReadonlyArray<StoryBookmark>   // cached snapshot, newest-first
+function getBookmark(storyId): StoryBookmark | null
+function setBookmark({ storyId, variantSlug, partNumber, totalParts }): StoryBookmark  // upsert by storyId
+function removeBookmark(storyId): void
+function subscribeBookmarks(listener): () => void
+
+// bookmarks.helpers.ts — pure, unit-tested
+function bookmarkPercent(b): number            // part ÷ total, rounded, clamped 0–100
+function upsertBookmark(list, next): StoryBookmark[]    // replace same-story, newest-first
+function parseBookmarkEntry(value): StoryBookmark | null
 ```
 
-Two non-obvious things:
+Three non-obvious things:
 
-1. **Cached snapshot.** `getBookmarks()` returns the SAME `ReadonlyArray<string>` reference until the underlying localStorage string changes. This is required by `useSyncExternalStore` — returning a fresh array each call infinite-loops with:
-   > "The result of getSnapshot should be cached to avoid an infinite loop"
+1. **Cached snapshot.** `getBookmarks()` returns the SAME `ReadonlyArray<StoryBookmark>` reference until the underlying localStorage string changes — required by `useSyncExternalStore` (a fresh array each call infinite-loops with *"The result of getSnapshot should be cached"*). `EMPTY` is a frozen module-level singleton returned by both SSR and the empty case. Components read the array via `useSyncExternalStore(subscribeBookmarks, getBookmarks, getBookmarks)` and derive the per-story bookmark in render — do **not** pass `getBookmark` as the snapshot (it returns a new object each call).
 
-   Implementation:
-   ```ts
-   let cachedRaw: string | null | undefined = undefined;
-   let cachedSnapshot: ReadonlyArray<string> = EMPTY;
+2. **Upsert = "replace".** `setBookmark` drops any existing entry for that story and puts the new position at the front, so re-bookmarking at a later part replaces the old one. `bookmarkPercent` powers the "% read" badge on cards ([StoryBrowser](../../components/shared/StoryBrowser.tsx)), the landing-page chip ([BookmarkStatusChip](../../components/shared/BookmarkStatusChip.tsx)), and the Bookmarks page ([BookmarkCard](../../components/shared/BookmarkCard.tsx)).
 
-   export function getBookmarks(): ReadonlyArray<string> {
-     if (typeof window === "undefined") return EMPTY;
-     const raw = readRaw();
-     if (raw === cachedRaw) return cachedSnapshot;
-     cachedRaw = raw;
-     cachedSnapshot = parseRaw(raw);
-     return cachedSnapshot;
-   }
-   ```
-
-   `EMPTY` is a frozen module-level singleton — both SSR and the empty-data case return the same reference. SSR + client snapshots both call `getBookmarks` (no separate empty-server function).
-
-2. **Cross-tab sync.** `subscribeBookmarks(listener)` listens to both:
-   - Native `storage` event (fired when ANOTHER tab writes to the same localStorage key)
-   - Same-tab `CustomEvent("qissa:bookmarks-changed")` dispatched by `writeBookmarks()`
-
-   Two BookmarkButton instances in the same tab (story landing + reader top bar) stay synced via the CustomEvent; tabs sync via `storage`.
+3. **Cross-tab sync + legacy data.** `subscribeBookmarks` listens to the native `storage` event (other tabs) + the same-tab `CustomEvent("qissa:bookmarks-changed")`. The key `qissa:bookmarks` previously held a bare `string[]` of story IDs (the old favorite toggle); `parseBookmarkEntry` validates each entry and discards non-objects, so that old data silently evaporates — no migration code.
 
 ### [lib/reader/vocab.ts](../../lib/reader/vocab.ts)
 

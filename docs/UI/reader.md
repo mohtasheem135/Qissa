@@ -75,7 +75,7 @@ A `hydratedRef = useRef(false)` flips to `true` *after* the microtask writes per
 
 Top + bottom bars. Always visible (the `visible` prop is wired but ReaderShell pins it to `true` — see "State owned by ReaderShell" above). Theme-aware via CSS custom properties (`var(--reader-chrome-bg)` etc.) set on the outer wrapper by [themeStyle(theme)](../../lib/reader/themes.ts).
 
-**Top bar:** Back link to `/s/<id>` · variant picker (when ≥2 published variants) · **[ListenButton](../../components/reader/ListenButton.tsx)** · centered "Part X / N" · settings gear · [ShareButton](../../components/shared/ShareButton.tsx) · [BookmarkButton](../../components/shared/BookmarkButton.tsx). The share title runs through [toTitleCase()](../../lib/utils/title-case.ts).
+**Top bar:** Back link to `/s/<id>` · variant picker (when ≥2 published variants) · **[ListenButton](../../components/reader/ListenButton.tsx)** · centered "Part X / N" · settings gear · [ShareButton](../../components/shared/ShareButton.tsx) · [BookmarkButton](../../components/shared/BookmarkButton.tsx). The share title runs through [toTitleCase()](../../lib/utils/title-case.ts). The **BookmarkButton is position-aware** — it saves a [StoryBookmark](../INTERNALS/reader-state.md) at the current part (filled when standing on it): tap to save, tap on a later part to move it, tap the filled icon to remove (one bookmark per story; see [FEATURES.md → Bookmarks](../FEATURES.md)).
 
 ### Listen control — [ListenButton](../../components/reader/ListenButton.tsx)
 

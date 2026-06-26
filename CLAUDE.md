@@ -77,6 +77,7 @@ The docs are **living** — keep them in sync with code.
 | `lib/actions/*` (any Server Action) | [docs/INTERNALS/server-actions.md](./docs/INTERNALS/server-actions.md) + the relevant [docs/UI/admin.md](./docs/UI/admin.md) section |
 | `lib/supabase/*` | [docs/INTERNALS/supabase-clients.md](./docs/INTERNALS/supabase-clients.md) |
 | `lib/reader/*` (themes, settings, progress, bookmarks) | [docs/INTERNALS/reader-state.md](./docs/INTERNALS/reader-state.md) + [docs/UI/reader.md](./docs/UI/reader.md) if it affects the cockpit |
+| `lib/stories/*` (smart-split, PDF import) or `BulkImportDialog` | [docs/UI/admin.md](./docs/UI/admin.md) "Parts card" + [docs/FEATURES.md](./docs/FEATURES.md) |
 | `lib/imagekit/*` or cover handling | [docs/INTERNALS/imagekit.md](./docs/INTERNALS/imagekit.md) |
 | `public/sw.js`, manifest, install prompt, icons | [docs/INTERNALS/pwa-service-worker.md](./docs/INTERNALS/pwa-service-worker.md) |
 | A SQL migration | [docs/04-database.md](./docs/04-database.md) (single source of truth for the schema) |
@@ -148,6 +149,7 @@ docs/
 | DB table / column | [docs/04-database.md](./docs/04-database.md) |
 | Auth / admin gating | [docs/UI/auth.md](./docs/UI/auth.md) + [lib/auth/check-admin.ts](./lib/auth/check-admin.ts) |
 | Reader settings, themes, progress | [docs/INTERNALS/reader-state.md](./docs/INTERNALS/reader-state.md) |
+| Story parts: auto-split / PDF import | [lib/stories/](./lib/stories/) + [docs/UI/admin.md](./docs/UI/admin.md) "Parts card" |
 | Cover image URLs | [docs/INTERNALS/imagekit.md](./docs/INTERNALS/imagekit.md) |
 | Offline / install prompt | [docs/INTERNALS/pwa-service-worker.md](./docs/INTERNALS/pwa-service-worker.md) |
 | The "use server" + types-file split | [docs/INTERNALS/server-actions.md](./docs/INTERNALS/server-actions.md) |
