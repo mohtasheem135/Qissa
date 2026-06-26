@@ -149,7 +149,13 @@ export function ReaderChrome({
             <SettingsIcon />
           </button>
           <ShareButton title={toTitleCase(storyTitle)} />
-          <BookmarkButton storyId={storyId} className="h-9 w-9" />
+          <BookmarkButton
+            storyId={storyId}
+            variantSlug={currentVariantSlug}
+            partNumber={partNumber}
+            totalParts={totalParts}
+            className="h-9 w-9"
+          />
         </div>
       </header>
 

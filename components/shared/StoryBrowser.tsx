@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Select,
   SelectContent,
@@ -15,6 +15,12 @@ import { createClient } from "@/lib/supabase/client";
 import { useHideOnScroll } from "@/lib/hooks/use-hide-on-scroll";
 import { fetchStoryCards, type StoryCardFilter } from "@/lib/reader/story-cards";
 import { getLastRead, type LastRead } from "@/lib/reader/progress";
+import {
+  bookmarkPercent,
+  getBookmarks,
+  subscribeBookmarks,
+  type StoryBookmark,
+} from "@/lib/reader/bookmarks";
 import { languageFontStyle } from "@/lib/i18n/fonts";
 import { thumbnailUrl } from "@/lib/imagekit/url";
 import { toTitleCase } from "@/lib/utils/title-case";
@@ -76,6 +82,15 @@ export function StoryBrowser({
     const stored = getLastRead();
     if (stored) Promise.resolve().then(() => setLastRead(stored));
   }, []);
+
+  // Explicit bookmarks (localStorage) badge their card with "% read" and, when
+  // not also the last-read story, make the card resume at the saved part.
+  const bookmarks = useSyncExternalStore(subscribeBookmarks, getBookmarks, getBookmarks);
+  const bookmarkByStory = useMemo(() => {
+    const map = new Map<string, StoryBookmark>();
+    for (const b of bookmarks) map.set(b.storyId, b);
+    return map;
+  }, [bookmarks]);
 
   const [categorySlug, setCategorySlug] = useState<string>(ALL);
   const [subcategoryId, setSubcategoryId] = useState<string>(ALL);
@@ -287,6 +302,7 @@ export function StoryBrowser({
               <GridItem
                 story={story}
                 resume={lastRead?.storyId === story.id ? lastRead : null}
+                bookmark={bookmarkByStory.get(story.id) ?? null}
               />
             </li>
           ))}
@@ -298,6 +314,7 @@ export function StoryBrowser({
               <ListItem
                 story={story}
                 resume={lastRead?.storyId === story.id ? lastRead : null}
+                bookmark={bookmarkByStory.get(story.id) ?? null}
               />
             </li>
           ))}
@@ -327,11 +344,14 @@ function readingLabel(story: StoryCardData) {
     : null;
 }
 
-/** Deep-link to where the reader left off, else the story landing. */
-function storyHref(story: StoryCardData, resume: LastRead | null) {
-  return resume
-    ? `/s/${story.id}/${resume.variantSlug}/p/${resume.partNumber}`
-    : `/s/${story.id}`;
+/**
+ * Card destination, by priority: where the reader last left off (Resume) →
+ * else the explicit bookmark's saved part → else the story landing.
+ */
+function storyHref(story: StoryCardData, resume: LastRead | null, bookmark: StoryBookmark | null) {
+  if (resume) return `/s/${story.id}/${resume.variantSlug}/p/${resume.partNumber}`;
+  if (bookmark) return `/s/${story.id}/${bookmark.variantSlug}/p/${bookmark.partNumber}`;
+  return `/s/${story.id}`;
 }
 
 /**
@@ -378,7 +398,64 @@ function PlayIcon() {
   );
 }
 
-function GridItem({ story, resume }: { story: StoryCardData; resume: LastRead | null }) {
+/**
+ * "% read" chip on a bookmarked card. Inline styles (like ResumeBadge) so the
+ * dark pill stays legible over any cover image regardless of theme/class
+ * resolution. Compact (list layout) drops the "read" word.
+ */
+function BookmarkBadge({
+  percent,
+  compact,
+  className,
+}: {
+  percent: number;
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn("inline-flex items-center justify-center gap-1", className)}
+      style={{
+        backgroundColor: "rgba(12, 10, 5, 0.78)", // near-black ink, translucent
+        color: "hsl(40 38% 97%)",
+        borderRadius: 9999,
+        padding: compact ? "3px 6px" : "3px 8px",
+        fontSize: 10.5,
+        fontWeight: 700,
+        lineHeight: 1,
+        letterSpacing: "0.02em",
+        whiteSpace: "nowrap",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.35)",
+      }}
+    >
+      <BookmarkGlyph />
+      {compact ? `${percent}%` : `${percent}% read`}
+    </span>
+  );
+}
+
+function BookmarkGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden
+      style={{ width: 10, height: 10, flexShrink: 0 }}
+    >
+      <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" />
+    </svg>
+  );
+}
+
+function GridItem({
+  story,
+  resume,
+  bookmark,
+}: {
+  story: StoryCardData;
+  resume: LastRead | null;
+  bookmark: StoryBookmark | null;
+}) {
   const cover = thumbnailUrl(story.cover_image_url);
   const fontStyle = languageFontStyle(
     {
@@ -391,7 +468,7 @@ function GridItem({ story, resume }: { story: StoryCardData; resume: LastRead | 
 
   return (
     <Link
-      href={storyHref(story, resume)}
+      href={storyHref(story, resume, bookmark)}
       className="group focus-visible:ring-ring block rounded-lg focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
     >
       <div className="bg-muted/40 relative aspect-[3/2] w-full overflow-hidden rounded-lg border">
@@ -410,6 +487,12 @@ function GridItem({ story, resume }: { story: StoryCardData; resume: LastRead | 
           </div>
         )}
         {resume ? <ResumeBadge className="absolute top-2 right-2 z-10" /> : null}
+        {bookmark ? (
+          <BookmarkBadge
+            percent={bookmarkPercent(bookmark)}
+            className="absolute bottom-2 left-2 z-10"
+          />
+        ) : null}
       </div>
       <div className="space-y-0.5 px-0.5 pt-2">
         <h3
@@ -426,7 +509,15 @@ function GridItem({ story, resume }: { story: StoryCardData; resume: LastRead | 
   );
 }
 
-function ListItem({ story, resume }: { story: StoryCardData; resume: LastRead | null }) {
+function ListItem({
+  story,
+  resume,
+  bookmark,
+}: {
+  story: StoryCardData;
+  resume: LastRead | null;
+  bookmark: StoryBookmark | null;
+}) {
   const cover = thumbnailUrl(story.cover_image_url);
   const fontStyle = languageFontStyle(
     {
@@ -439,7 +530,7 @@ function ListItem({ story, resume }: { story: StoryCardData; resume: LastRead | 
 
   return (
     <Link
-      href={storyHref(story, resume)}
+      href={storyHref(story, resume, bookmark)}
       className="hover:bg-muted/40 focus-visible:ring-ring flex items-center gap-3 p-3 transition-colors focus-visible:ring-2 focus-visible:outline-none"
     >
       <div className="bg-muted/40 relative aspect-[3/2] w-20 shrink-0 overflow-hidden rounded border">
@@ -453,7 +544,12 @@ function ListItem({ story, resume }: { story: StoryCardData; resume: LastRead | 
             unoptimized
           />
         ) : null}
-        {resume ? <ResumeBadge compact className="absolute top-1 right-1 z-10" /> : null}
+        {resume ? (
+          <ResumeBadge compact className="absolute top-1 right-1 z-10" />
+        ) : null}
+        {bookmark ? (
+          <BookmarkBadge compact percent={bookmarkPercent(bookmark)} className="absolute bottom-1 left-1 z-10" />
+        ) : null}
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div className="min-w-0 space-y-0.5">
