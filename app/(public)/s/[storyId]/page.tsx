@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { BookmarkButton } from "@/components/shared/BookmarkButton";
+import { BookmarkStatusChip } from "@/components/shared/BookmarkStatusChip";
 import { RequestStoryDialog } from "@/components/shared/RequestStoryDialog";
 import { ShareButton } from "@/components/shared/ShareButton";
 import { createClient } from "@/lib/supabase/server";
@@ -129,8 +129,8 @@ export default async function StoryLandingPage({ params }: PageProps) {
             No translations yet
           </Button>
         )}
-        <BookmarkButton storyId={story.id} />
         <ShareButton title={toTitleCase(story.title_original)} />
+        <BookmarkStatusChip storyId={story.id} />
       </div>
 
       {/* Available variants */}

@@ -1,32 +1,45 @@
 /**
- * Bookmark storage — a simple array of story IDs in localStorage.
- * Phase 1 has no reader accounts, so this is per-device.
+ * Bookmark storage — ONE saved reading position per story, in localStorage.
+ * Phase 1 has no reader accounts, so this is per-device. The key
+ * (`qissa:bookmarks`) is namespaced so a Phase-2 migration can upload the
+ * local list on first sign-in into a `bookmarks` table keyed by auth.uid.
  *
- * Phase 2 will migrate this into a `bookmarks` table keyed by auth.uid.
- * Until then the storage key is namespaced (`qissa:bookmarks`) so a
- * future migration can read and upload the local list on first sign-in.
+ * Re-bookmarking a story at a different part REPLACES its bookmark (upsert by
+ * storyId) — see [bookmarks.helpers.ts](./bookmarks.helpers.ts) for the pure
+ * logic + "% read".
  *
- * IMPORTANT: getBookmarks() returns a CACHED reference until the
- * underlying localStorage string changes. Required for
- * useSyncExternalStore — otherwise React thinks the snapshot changed
- * on every render and complains:
- *   "The result of getSnapshot should be cached to avoid an infinite loop"
+ * IMPORTANT: getBookmarks() returns a CACHED reference until the underlying
+ * localStorage string changes — required by useSyncExternalStore, else React
+ * loops with "The result of getSnapshot should be cached".
  */
 
+import {
+  parseBookmarkEntry,
+  upsertBookmark,
+  type StoryBookmark,
+} from "./bookmarks.helpers";
+
+export { bookmarkPercent } from "./bookmarks.helpers";
+export type { StoryBookmark } from "./bookmarks.helpers";
+
 const STORAGE_KEY = "qissa:bookmarks";
-const EMPTY: ReadonlyArray<string> = Object.freeze([]);
+const EMPTY: ReadonlyArray<StoryBookmark> = Object.freeze([]);
 
 // `undefined` distinguishes "never read" from "read and got null".
 let cachedRaw: string | null | undefined = undefined;
-let cachedSnapshot: ReadonlyArray<string> = EMPTY;
+let cachedSnapshot: ReadonlyArray<StoryBookmark> = EMPTY;
 
-function parseRaw(raw: string | null): ReadonlyArray<string> {
+function parseRaw(raw: string | null): ReadonlyArray<StoryBookmark> {
   if (!raw) return EMPTY;
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return EMPTY;
-    const ids = parsed.filter((id): id is string => typeof id === "string");
-    return ids.length === 0 ? EMPTY : Object.freeze(ids);
+    const items: StoryBookmark[] = [];
+    for (const entry of parsed) {
+      const bookmark = parseBookmarkEntry(entry);
+      if (bookmark) items.push(bookmark);
+    }
+    return items.length === 0 ? EMPTY : Object.freeze(items);
   } catch {
     return EMPTY;
   }
@@ -42,11 +55,10 @@ function readRaw(): string | null {
 }
 
 /**
- * Browser-safe getter. Returns the SAME array reference until the
- * underlying localStorage value changes. SSR returns the frozen EMPTY
- * array (a stable singleton).
+ * Browser-safe getter. Returns the SAME array reference until the underlying
+ * localStorage value changes. SSR returns the frozen EMPTY singleton.
  */
-export function getBookmarks(): ReadonlyArray<string> {
+export function getBookmarks(): ReadonlyArray<StoryBookmark> {
   if (typeof window === "undefined") return EMPTY;
   const raw = readRaw();
   if (raw === cachedRaw) return cachedSnapshot;
@@ -55,11 +67,11 @@ export function getBookmarks(): ReadonlyArray<string> {
   return cachedSnapshot;
 }
 
-export function isBookmarked(storyId: string): boolean {
-  return getBookmarks().includes(storyId);
+export function getBookmark(storyId: string): StoryBookmark | null {
+  return getBookmarks().find((b) => b.storyId === storyId) ?? null;
 }
 
-function writeBookmarks(next: ReadonlyArray<string>): void {
+function writeBookmarks(next: ReadonlyArray<StoryBookmark>): void {
   if (typeof window === "undefined") return;
   try {
     const json = JSON.stringify(next);
@@ -72,31 +84,36 @@ function writeBookmarks(next: ReadonlyArray<string>): void {
   emitChange();
 }
 
-export function addBookmark(storyId: string): void {
-  const current = getBookmarks();
-  if (current.includes(storyId)) return;
-  writeBookmarks([...current, storyId]);
+export interface SetBookmarkInput {
+  storyId: string;
+  variantSlug: string;
+  partNumber: number;
+  totalParts: number;
+}
+
+/** Add or move the story's bookmark to this position (replaces the old one). */
+export function setBookmark(input: SetBookmarkInput): StoryBookmark {
+  const bookmark: StoryBookmark = {
+    storyId: input.storyId,
+    variantSlug: input.variantSlug,
+    partNumber: input.partNumber,
+    totalParts: input.totalParts,
+    savedAt: new Date().toISOString(),
+  };
+  writeBookmarks(upsertBookmark(getBookmarks(), bookmark));
+  return bookmark;
 }
 
 export function removeBookmark(storyId: string): void {
   const current = getBookmarks();
-  if (!current.includes(storyId)) return;
-  writeBookmarks(current.filter((id) => id !== storyId));
-}
-
-export function toggleBookmark(storyId: string): boolean {
-  if (isBookmarked(storyId)) {
-    removeBookmark(storyId);
-    return false;
-  }
-  addBookmark(storyId);
-  return true;
+  if (!current.some((b) => b.storyId === storyId)) return;
+  writeBookmarks(current.filter((b) => b.storyId !== storyId));
 }
 
 /**
  * Light cross-tab change signal. Components that subscribe via
- * `subscribeBookmarks` re-render when any tab adds/removes a bookmark.
- * Built on the standard `storage` event plus a same-tab CustomEvent.
+ * `subscribeBookmarks` re-render when any tab mutates a bookmark. Built on the
+ * standard `storage` event plus a same-tab CustomEvent.
  */
 const SAME_TAB_EVENT = "qissa:bookmarks-changed";
 
@@ -108,15 +125,11 @@ export function subscribeBookmarks(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onStorage = (event: StorageEvent) => {
     if (event.key === STORAGE_KEY) {
-      // Invalidate the cache so the next getBookmarks() re-reads.
-      cachedRaw = undefined;
+      cachedRaw = undefined; // invalidate so the next getBookmarks() re-reads
       listener();
     }
   };
-  const onSameTab = () => {
-    // writeBookmarks() already updated the cache; just notify.
-    listener();
-  };
+  const onSameTab = () => listener(); // writeBookmarks() already refreshed the cache
   window.addEventListener("storage", onStorage);
   window.addEventListener(SAME_TAB_EVENT, onSameTab);
   return () => {

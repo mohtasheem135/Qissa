@@ -37,7 +37,9 @@ Three stat cards: total active / drafts / published. Counts via `select("*", { c
 - Range filter (client): [components/admin/AnalyticsRangeFilter.tsx](../../components/admin/AnalyticsRangeFilter.tsx)
 - Chart primitives: [components/admin/AnalyticsCharts.tsx](../../components/admin/AnalyticsCharts.tsx)
 
-Surfaces the cost / latency / reliability / quality data that's been logged in `translation_jobs` and `story_part_versions` since Phase 6 but never had a UI:
+**Layout:** the page is **tabbed** ([Tabs](../../components/ui/tabs.tsx)) — **Translation** · **Audio narration** · **Readership** — so each surface is viewed on its own instead of one long scroll. The time-range filter lives in the page header (outside the tabs) and applies to every tab; data for all tabs is fetched server-side on load.
+
+The **Translation** tab surfaces the cost / latency / reliability / quality data that's been logged in `translation_jobs` and `story_part_versions` since Phase 6 but never had a UI:
 
 - **KPIs** — total attempts, success rate, avg latency, estimated cost.
 - **Daily activity** sparkline (attempts/day) + **Cost trend** sparkline (USD/day). Inline SVG, no chart library.
@@ -49,13 +51,22 @@ Surfaces the cost / latency / reliability / quality data that's been logged in `
 
 **Pricing** is an editable constant table in [lib/analytics/pricing.ts](../../lib/analytics/pricing.ts) keyed by `<provider>:<model>` — when a provider changes prices, edit that file. Unknown models fall back to zero cost; the page caption flags that the totals are *estimates*.
 
-**Audio narration** — a second section below the translation one, fed by [audio-stats.ts](../../lib/analytics/audio-stats.ts) `fetchAudioAnalytics(range)` reading `tts_jobs` (same 10k-row cap, same range filter):
+**Audio narration** — the second tab, fed by [audio-stats.ts](../../lib/analytics/audio-stats.ts) `fetchAudioAnalytics(range)` reading `tts_jobs` (same 10k-row cap, same range filter):
 
 - **KPIs** — runs, success rate, characters synthesized, avg latency, estimated cost.
 - **Provider / model usage table** — per (provider, `tts_model`): runs · success · latency · characters · est. cost. Lets you compare e.g. Sarvam `bulbul:v2` vs `bulbul:v3`.
 - **Voice usage** list (top voices by runs + characters) + **Top audio errors** (grouped `error_message`).
 
 TTS bills by **characters**, not tokens, so cost uses [pricing.ts](../../lib/analytics/pricing.ts) `estimateTtsCost(provider, model, characters)` against `TTS_PRICES_PER_MILLION_CHARS` — keyed `"<provider>:<model>"` lowercased (Sarvam keys contain a colon → `"sarvam:bulbul:v3"`). Those per-million-char rates are **rough placeholder estimates** the admin should edit.
+
+**Readership** — the third tab, fed by [usage-stats.ts](../../lib/analytics/usage-stats.ts) `fetchUsageAnalytics(range)` reading `story_views` (pure aggregation in [usage-aggregate.ts](../../lib/analytics/usage-aggregate.ts); same 10k-row cap + range filter). This is the only analytics surface backed by **reader-generated** data rather than admin jobs:
+
+- **KPIs** — total reads, unique readers (distinct anonymous sessions), stories read, avg reads/day.
+- **Reads over time** sparkline (reads/day).
+- **Most-read stories** — top stories by reads, with distinct-reader counts; titles resolved from `stories.title_original`.
+- **Reads by language** — reads per `target_language` (the source reader buckets as `original`).
+
+Reads are collected by [`POST /api/views`](../API/OVERVIEW.md): the public reader's [ReadTracker](../../components/reader/ReadTracker.tsx) (mounted in [ReaderShell](../../components/reader/ReaderShell.tsx)) fires one beacon when a story opens, deduped client-side per (story, variant) per day so re-opens don't inflate counts. "Readers" are an anonymous `localStorage` session id ([lib/reader/session.ts](../../lib/reader/session.ts)) — no login, no PII. Offline reads aren't counted (the SW is network-first). See [04-database.md §4.18](../04-database.md#418-story_views).
 
 **Aggregation strategy** — fetch jobs + versions in range (capped at 10,000 rows) and bucket in JS. Admin-only surface + small volumes, so simpler than a Postgres RPC. The KPI caption shows a "showing most recent 10,000 attempts" hint when the cap kicks in; if that happens regularly, swap to a SQL aggregation function.
 
@@ -160,7 +171,7 @@ Filters:
 - Status (All / Draft / Published)
 - Has variant in (language filter)
 
-Table columns: cover thumb (via [coverUrl()](../../lib/imagekit/url.ts)) · title (rendered through [toTitleCase()](../../lib/utils/title-case.ts) so ALL-CAPS source titles display uniformly) · category → subcategory · **variants summary** (single "N variants" badge + `<published>/<total>` subline; hover surfaces the per-language / per-tone / ★-primary breakdown via native tooltip) · parts · status · **Publish/Unpublish only** — Delete is intentionally not in the row.
+Table columns: cover thumb (via [coverUrl()](../../lib/imagekit/url.ts)) · title (rendered through [toTitleCase()](../../lib/utils/title-case.ts) so ALL-CAPS source titles display uniformly) · category → subcategory · **variants summary** (single "N variants" badge + `<published>/<total>` subline; hover surfaces the per-language / per-tone / ★-primary breakdown via native tooltip — the page query filters the embedded `variants.is_active`, so soft-deleted variants are **not** counted) · parts · status · **Publish/Unpublish only** — Delete is intentionally not in the row.
 
 The table uses `table-fixed` with percentage / fixed widths per column so no row can push horizontal overflow. Title and Subcategory cells truncate via the shared [Truncate](../../components/shared/Truncate.tsx) utility — single-line ellipsis, full text on hover via the native `title` attribute. The variants cell intentionally collapses to a count (not a list of badges) so a story with 5+ variants doesn't widen its row.
 
@@ -174,7 +185,7 @@ Destructive **Delete** lives only inside the story edit page ([StoryEditShell](.
 
 ## `/admin/stories/new` — Create story
 
-**Files:** [page](../../app/admin/(protected)/stories/new/page.tsx) · [StoryForm](../../components/admin/StoryForm.tsx) · [createStory](../../lib/actions/stories.ts) · [types](../../lib/actions/stories.types.ts)
+**Files:** [page](../../app/admin/(protected)/stories/new/page.tsx) · [StoryForm](../../components/admin/StoryForm.tsx) · [BulkImportDialog](../../components/admin/BulkImportDialog.tsx) · [pdf-extract](../../lib/stories/pdf-extract.ts) · [createStory](../../lib/actions/stories.ts) · [types](../../lib/actions/stories.types.ts)
 
 Single dense form (no wizard). Three cards: Metadata · Parts · Save.
 
@@ -193,10 +204,11 @@ All cascades use the React-19 "adjust state during render" pattern (no `useEffec
 ### Parts card
 
 - Manual rows: editable label + monospace textarea + remove + per-row word count
-- "Bulk import" launches [BulkImportDialog](../../components/admin/BulkImportDialog.tsx) with a **By separator | Auto-split** mode toggle:
+- Two triggers open [BulkImportDialog](../../components/admin/BulkImportDialog.tsx): **"Import from PDF"** (`defaultSource="pdf"`) and **"Bulk import"** (paste). The dialog has a **Paste text | From PDF** source toggle and a **By separator | Auto-split** mode toggle:
+  - **From PDF** — pick a PDF; [extractPdfText()](../../lib/stories/pdf-extract.ts) reads it **in the browser** (no upload), reconstructing paragraphs (`\n\n`-separated) from pdf.js text-item geometry — lines via `hasEOL`/baseline, paragraph breaks via vertical gap + first-line indent, de-hyphenated line-ends. The extracted text lands in the editable textarea (review/edit), mode auto-switches to Auto-split. Scanned/image PDFs → "no selectable text" notice (no OCR). pdf.js worker ships from `public/pdf.worker.min.mjs` (see [scripts/copy-pdf-worker.mjs](../../scripts/copy-pdf-worker.mjs), wired to `postinstall`/`prebuild`)
   - **By separator** — paste full story with a separator (default `---` on its own line)
   - **Auto-split** — a numeric "Target words per part" input (default 800) feeds [smartSplit()](../../lib/stories/smart-split.ts), which packs paragraphs into near-equal parts on sentence boundaries (never mid-sentence → TTS-smooth) and merges a runt trailing part
-  - Both render the same live preview (per-part word counts) and call the existing `onImport(parts)` → "Use these parts" replaces the current parts array. Auto-split is **creation-only**; no schema/action changes
+  - All paths render the same live preview (per-part word counts) and call the existing `onImport(parts)` → "Use N parts" replaces the current parts array. PDF/auto-split are **creation-only** and produce normal `text_original`; no schema/action changes
 - Total word count displayed at the top
 
 ### Save card

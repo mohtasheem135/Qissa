@@ -8,7 +8,15 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Disables ESLint rules that conflict with Prettier formatting.
   prettier,
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  // public/pdf.worker.min.mjs is a vendored, minified pdf.js build copied in by
+  // scripts/copy-pdf-worker.mjs — never lint generated third-party bundles.
+  globalIgnores([
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    "public/pdf.worker.min.mjs",
+  ]),
 ]);
 
 export default eslintConfig;

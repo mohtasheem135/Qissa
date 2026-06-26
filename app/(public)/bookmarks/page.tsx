@@ -2,32 +2,29 @@
 
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { StoryCard, type StoryCardData } from "@/components/shared/StoryCard";
+import { BookmarkCard } from "@/components/shared/BookmarkCard";
+import type { StoryCardData } from "@/components/shared/StoryCard";
 import { createClient } from "@/lib/supabase/client";
 import { getBookmarks, subscribeBookmarks } from "@/lib/reader/bookmarks";
 import { getVocab, subscribeVocab } from "@/lib/reader/vocab";
 import { getHighlights, subscribeHighlights } from "@/lib/reader/highlights";
 
 export default function BookmarksPage() {
-  // Both snapshots use getBookmarks — on the server it returns the same
-  // frozen EMPTY singleton, satisfying useSyncExternalStore's "same
-  // reference until data changes" contract.
-  const bookmarkIds = useSyncExternalStore(subscribeBookmarks, getBookmarks, getBookmarks);
+  // Snapshots use the store getters — on the server they return the same frozen
+  // EMPTY singletons, satisfying useSyncExternalStore's stable-reference contract.
+  const bookmarks = useSyncExternalStore(subscribeBookmarks, getBookmarks, getBookmarks);
   const vocab = useSyncExternalStore(subscribeVocab, getVocab, getVocab);
-  const highlights = useSyncExternalStore(
-    subscribeHighlights,
-    getHighlights,
-    getHighlights,
-  );
-  const [stories, setStories] = useState<StoryCardData[] | null>(null);
+  const highlights = useSyncExternalStore(subscribeHighlights, getHighlights, getHighlights);
+
+  // Stories keyed by id (only published+active ones come back). null = loading.
+  const [storiesById, setStoriesById] = useState<Map<string, StoryCardData> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    if (bookmarkIds.length === 0) {
-      // Defer the empty transition to a microtask so the setState isn't
-      // synchronous within the effect body (React 19 lint rule).
+    const ids = bookmarks.map((b) => b.storyId);
+    if (ids.length === 0) {
       Promise.resolve().then(() => {
-        if (!cancelled) setStories([]);
+        if (!cancelled) setStoriesById(new Map());
       });
       return () => {
         cancelled = true;
@@ -44,19 +41,19 @@ export default function BookmarksPage() {
            tone:tones!inner ( name )
          )`,
       )
-      .in("id", bookmarkIds)
+      .in("id", ids)
       .eq("status", "published")
       .eq("is_active", true)
       .eq("variants.status", "published")
       .eq("variants.is_active", true)
       .then(({ data }) => {
         if (cancelled) return;
-        const next: StoryCardData[] = [];
+        const map = new Map<string, StoryCardData>();
         for (const row of data ?? []) {
           const variants = row.variants ?? [];
           if (variants.length === 0) continue;
           const variant = variants.find((v) => v.is_primary) ?? variants[0];
-          next.push({
+          map.set(row.id, {
             id: row.id,
             variant_slug: variant.slug,
             title_original: row.title_original,
@@ -70,53 +67,57 @@ export default function BookmarksPage() {
             tone_name: variant.tone?.name ?? null,
           });
         }
-        // Preserve the order in which the user bookmarked them.
-        next.sort(
-          (a, b) => bookmarkIds.indexOf(a.id) - bookmarkIds.indexOf(b.id),
-        );
-        setStories(next);
+        setStoriesById(map);
       });
     return () => {
       cancelled = true;
     };
-  }, [bookmarkIds]);
+  }, [bookmarks]);
+
+  // Bookmarks are newest-first; render each whose story is available.
+  const rows =
+    storiesById === null
+      ? null
+      : bookmarks
+          .map((b) => ({ bookmark: b, story: storiesById.get(b.storyId) }))
+          .filter((r): r is { bookmark: (typeof bookmarks)[number]; story: StoryCardData } =>
+            Boolean(r.story),
+          );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Bookmarks</h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            Saved on this device. {bookmarkIds.length} bookmark
-            {bookmarkIds.length === 1 ? "" : "s"}.
+            Saved on this device. {bookmarks.length} bookmark{bookmarks.length === 1 ? "" : "s"}.
           </p>
         </div>
         <div className="flex items-center gap-4">
-          <Link
-            href="/highlights"
-            className="text-primary text-sm underline underline-offset-4"
-          >
+          <Link href="/highlights" className="text-primary text-sm underline underline-offset-4">
             Highlights ({highlights.length})
           </Link>
-          <Link
-            href="/my-words"
-            className="text-primary text-sm underline underline-offset-4"
-          >
+          <Link href="/my-words" className="text-primary text-sm underline underline-offset-4">
             My words ({vocab.length})
           </Link>
         </div>
       </header>
 
-      {stories === null ? (
+      {rows === null ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
-      ) : stories.length === 0 ? (
+      ) : bookmarks.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          You haven&rsquo;t bookmarked any stories yet. Tap the heart on a story page to save it.
+          You haven&rsquo;t bookmarked any stories yet. Open a story and tap the bookmark icon in
+          the reader to save your place.
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          Your bookmarked stories aren&rsquo;t available right now.
         </p>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {stories.map((story) => (
-            <StoryCard key={story.id} story={story} />
+        <div className="space-y-3">
+          {rows.map(({ bookmark, story }) => (
+            <BookmarkCard key={bookmark.storyId} story={story} bookmark={bookmark} />
           ))}
         </div>
       )}

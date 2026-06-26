@@ -48,6 +48,7 @@
 | Server Actions | [lib/actions/](../lib/actions/) | Form submits + mutations for every CRUD entity |
 | Supabase clients | [lib/supabase/](../lib/supabase/) | Browser / server-with-cookies / service-role + env helpers |
 | AI provider adapter | [lib/ai/](../lib/ai/) | `TranslationProvider` interface + 5 implementations + prompt builder + retry |
+| Story ingestion | [lib/stories/](../lib/stories/) | `smartSplit` (paragraph-aware part packing) + browser-side PDF text extraction (`extractPdfText` → `reconstructText`) for the New Story parts editor |
 | Translation flow | [lib/translation/run-part.ts](../lib/translation/run-part.ts) | Shared per-part translate (used by single + queue endpoints) |
 | ImageKit | [lib/imagekit/](../lib/imagekit/) | Image upload + URL composition (path-only storage) |
 | TTS provider adapter | [lib/tts/](../lib/tts/) | `TtsProvider` interface + Sarvam/ElevenLabs + voice catalog + `runStoryPartAudio` (mirrors `lib/ai`) — see [tts-provider-adapter.md](./INTERNALS/tts-provider-adapter.md) |
