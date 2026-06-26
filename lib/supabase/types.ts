@@ -629,6 +629,44 @@ export type Database = {
           },
         ]
       }
+      story_views: {
+        Row: {
+          created_at: string
+          id: string
+          part_number: number | null
+          session_id: string
+          story_id: string
+          target_language: string | null
+          variant_slug: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          part_number?: number | null
+          session_id: string
+          story_id: string
+          target_language?: string | null
+          variant_slug?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          part_number?: number | null
+          session_id?: string
+          story_id?: string
+          target_language?: string | null
+          variant_slug?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_views_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subcategories: {
         Row: {
           category_id: string

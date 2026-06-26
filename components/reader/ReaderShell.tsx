@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FontControls } from "./FontControls";
 import { ProgressBar } from "./ProgressBar";
+import { ReadTracker } from "./ReadTracker";
 import { ReaderBody } from "./ReaderBody";
 import { ReaderChrome, type VariantOption } from "./ReaderChrome";
 import { ReaderSettingsSheet } from "./ReaderSettings";
@@ -242,6 +243,13 @@ export function ReaderShell({ story, part, prevHref, nextHref, variants }: Reade
       }}
     >
       <ProgressBar />
+
+      <ReadTracker
+        storyId={story.id}
+        variantSlug={story.variantSlug}
+        targetLanguage={story.targetLanguage}
+        partNumber={part.partNumber}
+      />
 
       <ReaderChrome
         visible={chromeVisible}
